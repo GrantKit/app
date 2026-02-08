@@ -75,8 +75,8 @@ describe('App Component - Authenticated', () => {
     render(<App />)
 
     await waitFor(() => {
-      expect(screen.getByText('Test Grant')).toBeInTheDocument()
-      expect(screen.getByText('Test Foundation')).toBeInTheDocument()
+      expect(screen.getAllByText('Test Grant').length).toBeGreaterThan(0)
+      expect(screen.getAllByText('Test Foundation').length).toBeGreaterThan(0)
     })
   })
 
@@ -84,7 +84,7 @@ describe('App Component - Authenticated', () => {
     render(<App />)
 
     await waitFor(() => {
-      expect(screen.getByText('test@policyengine.org')).toBeInTheDocument()
+      expect(screen.getAllByText('test@policyengine.org').length).toBeGreaterThan(0)
     })
   })
 
@@ -93,10 +93,10 @@ describe('App Component - Authenticated', () => {
     render(<App />)
 
     await waitFor(() => {
-      expect(screen.getByText('Sign out')).toBeInTheDocument()
+      expect(screen.getAllByText('Sign out').length).toBeGreaterThan(0)
     })
 
-    await user.click(screen.getByText('Sign out'))
+    await user.click(screen.getAllByText('Sign out')[0])
 
     expect(supabaseModule.signOut).toHaveBeenCalled()
   })

@@ -11,6 +11,12 @@ Object.defineProperty(navigator, 'clipboard', {
   configurable: true,
 })
 
+// Mock auth utils to disable DEV_MODE in tests
+vi.mock('../utils/auth', () => ({
+  DEV_MODE: false,
+  isAllowedEmail: (email) => email?.endsWith('@policyengine.org'),
+}))
+
 // Mock Supabase client
 vi.mock('../lib/supabase', () => ({
   supabase: {
