@@ -141,7 +141,8 @@ export const getResponses = async (grantId) => {
     .from('responses')
     .select('*')
     .eq('grant_id', grantId)
-    .order('key')
+    .order('sort_order', { ascending: true, nullsFirst: false })
+    .order('key')  // Fall back to key for any without sort_order
   return { data, error }
 }
 
@@ -373,6 +374,49 @@ export const updatePermissionRole = async (permissionId, role) => {
     .select()
     .single()
   return { data, error }
+}
+
+// Bibliography helpers
+export const getBibliography = async (grantId) => {
+  const { data, error } = await supabase
+    .from('bibliography_entries')
+    .select('*')
+    .eq('grant_id', grantId)
+    .order('citation_key', { ascending: true })
+  return { data, error }
+}
+
+export const upsertBibliographyEntry = async (grantId, entry) => {
+  const { data, error } = await supabase
+    .from('bibliography_entries')
+    .upsert({
+      grant_id: grantId,
+      citation_key: entry.citation_key,
+      entry_type: entry.entry_type,
+      title: entry.title,
+      authors: entry.authors,
+      year: entry.year,
+      journal: entry.journal,
+      volume: entry.volume,
+      pages: entry.pages,
+      publisher: entry.publisher,
+      institution: entry.institution,
+      url: entry.url,
+      doi: entry.doi,
+      raw_bibtex: entry.raw_bibtex,
+    }, { onConflict: 'grant_id,citation_key' })
+    .select()
+    .single()
+  return { data, error }
+}
+
+export const deleteBibliographyEntry = async (grantId, citationKey) => {
+  const { error } = await supabase
+    .from('bibliography_entries')
+    .delete()
+    .eq('grant_id', grantId)
+    .eq('citation_key', citationKey)
+  return { error }
 }
 
 // Check if current user has access to a grant

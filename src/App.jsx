@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { BrowserRouter as Router, Routes, Route, NavLink, useParams, Navigate, useNavigate } from 'react-router-dom'
 import { FileText, ExternalLink, AlertTriangle, CheckCircle, Circle, Copy, LogOut, User, Users, Terminal, Globe, ShieldCheck, X, Check, Minus, Download, Edit3, Shield, Upload, ArrowRight, Share2, Link, Mail, FileKey, Plus, Trash2, Send, Archive, RotateCcw, Menu, DollarSign, Save, Building, Sparkles, Zap, Code2, GitBranch, ChevronRight, LayoutGrid, FolderOpen, Clock, Target } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import clsx from 'clsx'
 import { twMerge } from 'tailwind-merge'
-import { supabase, signInWithGoogle, signOut, getGrant, getResponses, updateResponse, getGrantByShareToken, generateShareToken, getInternalDocuments, createInternalDocument, updateInternalDocument, deleteInternalDocument, completeDeviceAuth, archiveGrant, restoreGrant, getActiveGrants, getArchivedGrants, getBudget, updateBudget, getGrantPermissions, addPermission, removePermission, updatePermissionRole } from './lib/supabase'
+import { supabase, signInWithGoogle, signOut, getGrant, getResponses, updateResponse, getGrantByShareToken, generateShareToken, getInternalDocuments, createInternalDocument, updateInternalDocument, deleteInternalDocument, completeDeviceAuth, archiveGrant, restoreGrant, getActiveGrants, getArchivedGrants, getBudget, updateBudget, getGrantPermissions, addPermission, removePermission, updatePermissionRole, getBibliography } from './lib/supabase'
+import { renderCitations, extractCitationKeys, generateBibliographySection, formatBibliographyEntry, parseContentWithCitations, getCitationTooltip } from './lib/citations'
 
 // Utility for class merging
 function cn(...inputs) {
@@ -20,6 +21,152 @@ const copyToClipboard = async (text) => {
     console.error('Failed to copy:', err)
     return false
   }
+}
+
+// Citation with tooltip component
+function CitationWithTooltip({ value, entries }) {
+  const [showTooltip, setShowTooltip] = useState(false)
+  const timeoutRef = useRef(null)
+
+  const handleMouseEnter = () => {
+    if (timeoutRef.current) clearTimeout(timeoutRef.current)
+    setShowTooltip(true)
+  }
+
+  const handleMouseLeave = () => {
+    // Small delay to allow moving to tooltip
+    timeoutRef.current = setTimeout(() => setShowTooltip(false), 150)
+  }
+
+  if (!entries || entries.length === 0) {
+    return <span className="text-warning-600">{value}</span>
+  }
+
+  return (
+    <span
+      className="relative inline-block"
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+    >
+      <span className="text-electric-600 hover:text-electric-700 cursor-help underline decoration-dotted underline-offset-2">
+        {value}
+      </span>
+      {showTooltip && (
+        <div
+          className="absolute z-50 bottom-full left-1/2 -translate-x-1/2 mb-1 w-80 max-w-[90vw]"
+          onMouseEnter={handleMouseEnter}
+          onMouseLeave={handleMouseLeave}
+        >
+          <div className="bg-secondary-900 text-white text-xs rounded-lg px-3 py-2 shadow-lg">
+            {entries.map((entry, idx) => (
+              <div key={entry.citation_key} className={idx > 0 ? 'mt-2 pt-2 border-t border-secondary-700' : ''}>
+                <div className="font-medium text-electric-300">{entry.title}</div>
+                <div className="text-secondary-300 mt-1">
+                  {entry.authors?.join(', ')} ({entry.year || 'n.d.'})
+                </div>
+                {entry.journal && (
+                  <div className="text-secondary-400 italic">{entry.journal}</div>
+                )}
+                {entry.url && (
+                  <a
+                    href={entry.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-electric-400 hover:text-electric-300 text-[10px] block mt-1 truncate"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {entry.url}
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-1">
+            <div className="border-8 border-transparent border-t-secondary-900" />
+          </div>
+        </div>
+      )}
+    </span>
+  )
+}
+
+// Render content with interactive citation tooltips (for plain text)
+function ContentWithCitations({ content, bibliography }) {
+  if (!bibliography || bibliography.length === 0) {
+    return <span>{content}</span>
+  }
+
+  const segments = parseContentWithCitations(content, bibliography)
+
+  return (
+    <>
+      {segments.map((segment, idx) => {
+        if (segment.type === 'text') {
+          return <span key={idx}>{segment.value}</span>
+        }
+        return (
+          <CitationWithTooltip
+            key={idx}
+            value={segment.value}
+            entries={segment.entries}
+          />
+        )
+      })}
+    </>
+  )
+}
+
+// Custom ReactMarkdown with citation tooltips
+function MarkdownWithCitations({ content, bibliography }) {
+  if (!content) {
+    return <span className="text-secondary-400 italic">No content yet. Click Edit to add your response.</span>
+  }
+
+  if (!bibliography || bibliography.length === 0) {
+    return <ReactMarkdown>{content}</ReactMarkdown>
+  }
+
+  // Create a bibliography map for quick lookup
+  const bibMap = {}
+  bibliography.forEach(entry => {
+    bibMap[entry.citation_key] = entry
+  })
+
+  // Custom component to render text nodes with citations
+  const TextWithCitations = ({ children }) => {
+    if (typeof children !== 'string') {
+      return children
+    }
+
+    const segments = parseContentWithCitations(children, bibliography)
+
+    return (
+      <>
+        {segments.map((segment, idx) => {
+          if (segment.type === 'text') {
+            return <span key={idx}>{segment.value}</span>
+          }
+          return (
+            <CitationWithTooltip
+              key={idx}
+              value={segment.value}
+              entries={segment.entries}
+            />
+          )
+        })}
+      </>
+    )
+  }
+
+  // Custom renderers for ReactMarkdown that handle citations in text
+  const components = {
+    p: ({ children }) => <p><TextWithCitations>{children}</TextWithCitations></p>,
+    li: ({ children }) => <li><TextWithCitations>{children}</TextWithCitations></li>,
+    td: ({ children }) => <td><TextWithCitations>{children}</TextWithCitations></td>,
+    th: ({ children }) => <th><TextWithCitations>{children}</TextWithCitations></th>,
+  }
+
+  return <ReactMarkdown components={components}>{content}</ReactMarkdown>
 }
 
 // Landing page component - Technical Editorial design
@@ -499,7 +646,7 @@ const stripMarkdown = (text) => {
 }
 
 // Response card component - Redesigned with Technical Editorial aesthetic
-function ResponseCard({ response, onUpdate, acceptsMarkdown = true }) {
+function ResponseCard({ response, onUpdate, acceptsMarkdown = true, bibliography = [] }) {
   const [copiedMode, setCopiedMode] = useState(null)  // 'text' or 'markdown'
   const [expanded, setExpanded] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -512,35 +659,25 @@ function ResponseCard({ response, onUpdate, acceptsMarkdown = true }) {
   const overLimit = (response.word_limit && wordCount > response.word_limit) ||
                    (response.char_limit && charCount > response.char_limit)
 
-  const handleCopyText = async (e) => {
+  // Helper to render citations and optionally strip markdown
+  const getContentForCopy = (asPlainText) => {
+    const withCitations = bibliography.length > 0 ? renderCitations(content, bibliography) : content
+    return asPlainText ? stripMarkdown(withCitations) : withCitations
+  }
+
+  // Helper to handle copy with feedback
+  const doCopy = async (e, text, mode) => {
     e.stopPropagation()
-    const plainText = stripMarkdown(content)
-    const success = await copyToClipboard(plainText)
+    const success = await copyToClipboard(text)
     if (success) {
-      setCopiedMode('text')
+      setCopiedMode(mode)
       setTimeout(() => setCopiedMode(null), 2000)
     }
   }
 
-  const handleCopyMarkdown = async (e) => {
-    e.stopPropagation()
-    const success = await copyToClipboard(content)
-    if (success) {
-      setCopiedMode('markdown')
-      setTimeout(() => setCopiedMode(null), 2000)
-    }
-  }
-
-  // Card button - copies as text for text-only grants, markdown otherwise
-  const handleCopy = async (e) => {
-    e.stopPropagation()
-    const textToCopy = acceptsMarkdown ? content : stripMarkdown(content)
-    const success = await copyToClipboard(textToCopy)
-    if (success) {
-      setCopiedMode(acceptsMarkdown ? 'markdown' : 'text')
-      setTimeout(() => setCopiedMode(null), 2000)
-    }
-  }
+  const handleCopyText = (e) => doCopy(e, getContentForCopy(true), 'text')
+  const handleCopyMarkdown = (e) => doCopy(e, getContentForCopy(false), 'markdown')
+  const handleCopy = (e) => doCopy(e, getContentForCopy(!acceptsMarkdown), acceptsMarkdown ? 'markdown' : 'text')
 
   const handleSave = async () => {
     await onUpdate(response.id, { content, status: overLimit ? 'over_limit' : wordCount > 0 ? 'draft' : 'empty' })
@@ -548,9 +685,9 @@ function ResponseCard({ response, onUpdate, acceptsMarkdown = true }) {
   }
 
   const limitText = response.word_limit
-    ? `${wordCount.toLocaleString()} / ${response.word_limit.toLocaleString()} words`
+    ? `${wordCount.toLocaleString()} of ${response.word_limit.toLocaleString()} words`
     : response.char_limit
-      ? `${charCount.toLocaleString()} / ${response.char_limit.toLocaleString()} chars`
+      ? `${charCount.toLocaleString()} of ${response.char_limit.toLocaleString()} chars`
       : `${wordCount.toLocaleString()} words`
 
   const percentage = response.word_limit ? wordPercentage : response.char_limit ? charPercentage : 0
@@ -566,7 +703,7 @@ function ResponseCard({ response, onUpdate, acceptsMarkdown = true }) {
   const getStatusStyle = () => {
     if (overLimit) return 'badge-danger'
     if (wordCount === 0) return 'badge-warning'
-    return 'badge-success'
+    return 'badge-electric'  // Draft = neutral blue, not success green
   }
 
   return (
@@ -585,7 +722,7 @@ function ResponseCard({ response, onUpdate, acceptsMarkdown = true }) {
         <div className="absolute inset-0 bg-gradient-to-br from-electric-500/5 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
 
         <div className="relative">
-          <div className="flex justify-between items-start mb-4">
+          <div className="flex justify-between items-start mb-3">
             <h3 className="text-lg font-bold text-secondary-900 pr-10 leading-tight tracking-tight">{response.title}</h3>
             <button
               onClick={handleCopy}
@@ -602,9 +739,17 @@ function ResponseCard({ response, onUpdate, acceptsMarkdown = true }) {
             </button>
           </div>
 
+          {/* Question display */}
+          {response.question && (
+            <p className="text-sm text-midnight-600 mb-4 leading-relaxed line-clamp-3">{response.question}</p>
+          )}
+
           <div className="mb-4">
-            <div className="flex justify-between text-xs font-medium text-secondary-500 mb-2">
-              <span className="font-mono">{limitText}</span>
+            <div className="flex justify-between text-xs font-medium mb-2">
+              <span className={cn(
+                "font-mono",
+                overLimit ? "text-danger-600 font-semibold" : "text-secondary-500"
+              )}>{limitText}</span>
               {percentage > 0 && (
                 <span className={cn(
                   "font-semibold",
@@ -627,7 +772,7 @@ function ResponseCard({ response, onUpdate, acceptsMarkdown = true }) {
           </div>
 
           <div className={cn("badge", getStatusStyle())}>
-            {overLimit ? <AlertTriangle size={12} /> : wordCount === 0 ? <Circle size={12} /> : <CheckCircle size={12} />}
+            {overLimit ? <AlertTriangle size={12} /> : wordCount === 0 ? <Circle size={12} /> : <Edit3 size={12} />}
             <span>{overLimit ? 'Over Limit' : wordCount === 0 ? 'Empty' : 'Draft'}</span>
           </div>
         </div>
@@ -642,7 +787,7 @@ function ResponseCard({ response, onUpdate, acceptsMarkdown = true }) {
               <div>
                 <h2 className="text-xl font-bold text-secondary-900 tracking-tight">{response.title}</h2>
                 <div className={cn("badge mt-2", getStatusStyle())}>
-                  {overLimit ? <AlertTriangle size={12} /> : wordCount === 0 ? <Circle size={12} /> : <CheckCircle size={12} />}
+                  {overLimit ? <AlertTriangle size={12} /> : wordCount === 0 ? <Circle size={12} /> : <Edit3 size={12} />}
                   <span>{overLimit ? 'Over Limit' : wordCount === 0 ? 'Empty' : 'Draft'}</span>
                 </div>
               </div>
@@ -686,8 +831,11 @@ function ResponseCard({ response, onUpdate, acceptsMarkdown = true }) {
               <div className="card p-4 mb-6">
                 <div className="flex items-center gap-4">
                   <div className="flex-1">
-                    <div className="flex justify-between text-sm font-medium text-secondary-600 mb-2">
-                      <span className="font-mono">{limitText}</span>
+                    <div className="flex justify-between text-sm font-medium mb-2">
+                      <span className={cn(
+                        "font-mono",
+                        overLimit ? "text-danger-600 font-semibold" : "text-secondary-600"
+                      )}>{limitText}</span>
                       <span className={cn(
                         "font-semibold",
                         percentage > 100 ? "text-danger-600" :
@@ -769,12 +917,8 @@ function ResponseCard({ response, onUpdate, acceptsMarkdown = true }) {
                 </div>
               ) : (
                 <div className="card p-8">
-                  <div className="prose prose-slate max-w-none prose-headings:font-bold prose-headings:text-secondary-900 prose-p:text-secondary-700 prose-p:leading-relaxed prose-strong:text-secondary-800 prose-ul:text-secondary-700 prose-ol:text-secondary-700">
-                    {content ? (
-                      <ReactMarkdown>{content}</ReactMarkdown>
-                    ) : (
-                      <span className="text-secondary-400 italic">No content yet. Click Edit to add your response.</span>
-                    )}
+                  <div className="prose prose-slate max-w-none prose-headings:font-bold prose-headings:text-secondary-900 prose-p:text-secondary-700 prose-p:leading-relaxed prose-p:mb-4 prose-strong:text-secondary-800 prose-ul:text-secondary-700 prose-ol:text-secondary-700">
+                    <MarkdownWithCitations content={content} bibliography={bibliography} />
                   </div>
                 </div>
               )}
@@ -1936,6 +2080,7 @@ function GrantDetail({ onArchive, onRestore, showArchived }) {
   const [grant, setGrant] = useState(null)
   const [responses, setResponses] = useState([])
   const [internalDocs, setInternalDocs] = useState([])
+  const [bibliography, setBibliography] = useState([])
   const [loading, setLoading] = useState(true)
   const [shareUrl, setShareUrl] = useState(null)
   const [shareCopied, setShareCopied] = useState(false)
@@ -1948,9 +2093,11 @@ function GrantDetail({ onArchive, onRestore, showArchived }) {
       const { data: grantData } = await getGrant(grantId)
       const { data: responsesData } = await getResponses(grantId)
       const { data: docsData } = await getInternalDocuments(grantId)
+      const { data: bibData } = await getBibliography(grantId)
       setGrant(grantData)
       setResponses(responsesData || [])
       setInternalDocs(docsData || [])
+      setBibliography(bibData || [])
       // If grant already has share_token, show the URL
       if (grantData?.share_token) {
         setShareUrl(`${window.location.origin}/share/${grantData.share_token}`)
@@ -2167,6 +2314,7 @@ function GrantDetail({ onArchive, onRestore, showArchived }) {
                 response={response}
                 onUpdate={handleResponseUpdate}
                 acceptsMarkdown={grant.accepts_markdown !== false}
+                bibliography={bibliography}
               />
             ))}
           </div>
