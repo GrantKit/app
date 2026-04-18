@@ -28,7 +28,7 @@ describe('Auth Component', () => {
     render(<App />)
 
     await waitFor(() => {
-      expect(screen.getByText('Welcome to GrantKit')).toBeInTheDocument()
+      expect(screen.getByText('Grant writing that', { exact: false })).toBeInTheDocument()
       expect(screen.getByText('Sign in with Google')).toBeInTheDocument()
     })
   })
@@ -46,6 +46,24 @@ describe('Auth Component', () => {
     await user.click(screen.getByText('Sign in with Google'))
 
     expect(supabaseModule.signInWithGoogle).toHaveBeenCalled()
+  })
+
+  it('shows an auth error when sign-in fails', async () => {
+    mockUnauthenticatedSession()
+    vi.mocked(supabaseModule.signInWithGoogle).mockRejectedValueOnce(new Error('OAuth is unavailable'))
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Sign in with Google')).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByText('Sign in with Google'))
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('OAuth is unavailable')
+    })
   })
 })
 

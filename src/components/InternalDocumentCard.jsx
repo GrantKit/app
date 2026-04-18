@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { FileText, CheckCircle, Copy, X, Mail, Send, FileKey, Trash2 } from 'lucide-react'
-import ReactMarkdown from 'react-markdown'
 import { cn } from '../utils/cn'
 import { copyToClipboard } from '../utils/clipboard'
+
+const BasicMarkdown = lazy(() => import('./BasicMarkdown'))
 
 export default function InternalDocumentCard({ doc, onUpdate, onDelete }) {
   const [expanded, setExpanded] = useState(false)
@@ -157,7 +158,9 @@ export default function InternalDocumentCard({ doc, onUpdate, onDelete }) {
                     </div>
                   )}
                   <div className="prose prose-sm max-w-none">
-                    <ReactMarkdown>{content || '*No content yet*'}</ReactMarkdown>
+                    <Suspense fallback={<div className="whitespace-pre-wrap text-secondary-700 leading-relaxed">{content || 'No content yet'}</div>}>
+                      <BasicMarkdown content={content} />
+                    </Suspense>
                   </div>
                 </div>
               )}

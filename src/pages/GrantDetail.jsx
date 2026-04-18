@@ -1,15 +1,45 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { FileText, ExternalLink, AlertTriangle, CheckCircle, Share2, Users, Archive, RotateCcw, Plus, Mail, Send, FileKey } from 'lucide-react'
-import { cn } from '../utils/cn'
 import { copyToClipboard } from '../utils/clipboard'
-import { getGrant, getResponses, updateResponse, getInternalDocuments, createInternalDocument, updateInternalDocument, deleteInternalDocument, generateShareToken, getBibliography } from '../lib/supabase'
+import {
+  getGrant,
+  getResponses,
+  updateResponse,
+  getInternalDocuments,
+  createInternalDocument,
+  updateInternalDocument,
+  deleteInternalDocument,
+  generateShareToken,
+  getBibliography,
+} from '../lib/supabase'
 import ResponseCard from '../components/ResponseCard'
 import InternalDocumentCard from '../components/InternalDocumentCard'
 import SubmissionChecklist from '../components/SubmissionChecklist'
 import PermissionsModal from '../components/PermissionsModal'
 import GrantMetadataSection from '../components/GrantMetadataSection'
 import BudgetForm from '../components/BudgetForm'
+
+function formatMoney(n) {
+  if (n == null) return '—'
+  return '$' + Number(n).toLocaleString()
+}
+
+function formatDeadline(deadline) {
+  if (!deadline) return '—'
+  try {
+    const d = new Date(deadline)
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  } catch {
+    return deadline
+  }
+}
+
+const STATUS_TONE = {
+  submitted: 'badge-ok',
+  completed: 'badge-ok',
+  active: 'badge-accent',
+  draft: 'badge',
+}
 
 export default function GrantDetail({ onArchive, onRestore, showArchived }) {
   const { grantId } = useParams()
@@ -21,7 +51,7 @@ export default function GrantDetail({ onArchive, onRestore, showArchived }) {
   const [loading, setLoading] = useState(true)
   const [shareUrl, setShareUrl] = useState(null)
   const [shareCopied, setShareCopied] = useState(false)
-  const [showNewDocForm, setShowNewDocForm] = useState(false)
+  const [showNewDocMenu, setShowNewDocMenu] = useState(false)
   const [showPermissions, setShowPermissions] = useState(false)
 
   useEffect(() => {
@@ -64,20 +94,20 @@ export default function GrantDetail({ onArchive, onRestore, showArchived }) {
   }
 
   const handleCreateInternalDoc = async (docType) => {
-    const title = docType === 'letter_request' ? 'New Letter Request'
-      : docType === 'email' ? 'New Email Draft'
-      : docType === 'budget' ? 'Budget Notes'
-      : 'New Document'
+    const title = docType === 'letter_request' ? 'New letter request'
+      : docType === 'email' ? 'New email draft'
+      : docType === 'budget' ? 'Budget notes'
+      : 'New document'
     await createInternalDocument({
       grant_id: grantId,
       doc_type: docType,
-      title: title,
+      title,
       content: '',
-      status: 'draft'
+      status: 'draft',
     })
     const { data } = await getInternalDocuments(grantId)
     setInternalDocs(data || [])
-    setShowNewDocForm(false)
+    setShowNewDocMenu(false)
   }
 
   const handleShare = async () => {
@@ -100,48 +130,72 @@ export default function GrantDetail({ onArchive, onRestore, showArchived }) {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-96">
-        <div className="animate-spin rounded-full h-12 w-12 border-4 border-primary-200 border-t-primary-600"></div>
+        <p className="marginnote">loading grant…</p>
       </div>
     )
   }
 
   if (!grant) {
     return (
-      <div className="flex flex-col items-center justify-center h-96 text-secondary-400">
-        <AlertTriangle size={48} className="mb-4 opacity-20" />
-        <p className="text-lg font-medium">Grant not found</p>
+      <div className="container-reading py-24 text-center">
+        <p className="eyebrow mb-4">Not found</p>
+        <h2 className="display text-[2rem] mb-3">No grant at that path.</h2>
+        <p className="text-muted">
+          It may have been archived or removed. Pick another from the sidebar.
+        </p>
       </div>
     )
   }
 
   return (
-    <div className="animate-fade-in pb-20">
-      <div className="bg-white rounded-2xl shadow-sm border border-secondary-200 p-8 mb-8">
-        <div className="flex flex-col lg:flex-row justify-between gap-6 mb-8">
-          <div>
-            <h1 className="text-3xl font-bold text-secondary-900 mb-3 tracking-tight">{grant.name}</h1>
-            <div className="flex flex-wrap gap-2 items-center">
-              <span className="px-3 py-1 bg-primary-50 text-primary-700 rounded-full text-sm font-semibold border border-primary-100">
-                {grant.foundation}
+    <div className="reveal pb-20">
+      {/* Masthead */}
+      <header className="mb-10 border-b border-rule pb-10">
+        <div className="chapter-label mb-6">
+          <span>Grant</span>
+          <span className="font-mono text-faint">{grantId}</span>
+        </div>
+
+        <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-8">
+          <div className="flex-1">
+            <h1 className="text-[clamp(2rem,4.5vw,3.25rem)] leading-[1.02] mb-4">
+              {grant.name}
+            </h1>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+              <span className="badge">{grant.foundation}</span>
+              {grant.program && <span className="text-muted">· {grant.program}</span>}
+              <span className={`badge ${STATUS_TONE[grant.status] || 'badge'}`}>
+                {grant.status?.replace('_', ' ') || 'draft'}
               </span>
-              {grant.program && (
-                <>
-                  <span className="text-secondary-300">&bull;</span>
-                  <span className="text-secondary-600 font-medium">{grant.program}</span>
-                </>
-              )}
             </div>
           </div>
-          <div className="flex gap-3 self-start">
+
+          <div className="flex flex-wrap gap-3">
+            <button onClick={() => setShowPermissions(true)} className="btn">
+              Access
+            </button>
+            <button onClick={handleShare} className={`btn ${shareCopied ? 'btn-primary' : ''}`}>
+              {shareCopied ? '✓ Copied' : shareUrl ? 'Copy link' : 'Share'}
+            </button>
+            {grant.solicitation_url && (
+              <a href={grant.solicitation_url} target="_blank" rel="noreferrer" className="btn">
+                Solicitation ↗
+              </a>
+            )}
+            {grant.repo_url && (
+              <a href={grant.repo_url} target="_blank" rel="noreferrer" className="btn">
+                Repo ↗
+              </a>
+            )}
             {showArchived ? (
               <button
                 onClick={() => {
                   onRestore(grantId)
                   navigate('/')
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg font-medium text-sm hover:bg-green-700 transition-all"
+                className="btn"
               >
-                <RotateCcw size={16} /> Restore
+                Restore
               </button>
             ) : (
               <button
@@ -151,93 +205,35 @@ export default function GrantDetail({ onArchive, onRestore, showArchived }) {
                     navigate('/')
                   }
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-secondary-100 text-secondary-700 rounded-lg font-medium text-sm hover:bg-secondary-200 transition-all"
+                className="btn btn-ghost"
               >
-                <Archive size={16} /> Archive
+                Archive
               </button>
             )}
-            <button
-              onClick={() => setShowPermissions(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg font-medium text-sm hover:bg-purple-700 transition-all"
-            >
-              <Users size={16} /> Manage Access
-            </button>
-            <button
-              onClick={handleShare}
-              className={cn(
-                "inline-flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm transition-all",
-                shareCopied
-                  ? "bg-green-600 text-white"
-                  : "bg-primary-600 text-white hover:bg-primary-700"
-              )}
-            >
-              {shareCopied ? <CheckCircle size={16} /> : <Share2 size={16} />}
-              {shareCopied ? 'Link Copied!' : shareUrl ? 'Copy Link' : 'Share'}
-            </button>
-            {grant.solicitation_url && (
-              <a
-                href={grant.solicitation_url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-secondary-300 text-secondary-700 rounded-lg hover:bg-secondary-50 transition-all font-medium text-sm"
-              >
-                <FileText size={16} /> Solicitation
-              </a>
-            )}
-            {grant.repo_url && (
-              <a
-                href={grant.repo_url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2 bg-secondary-900 text-white rounded-lg hover:bg-secondary-800 transition-all font-medium text-sm"
-              >
-                <ExternalLink size={16} /> Repository
-              </a>
-            )}
           </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-8 pt-6 border-t border-secondary-100">
-          <div>
-            <div className="text-xs font-bold text-secondary-400 uppercase tracking-wider mb-1">Requested</div>
-            <div className="text-xl font-bold text-secondary-900">${grant.amount_requested?.toLocaleString()}</div>
-          </div>
-          <div>
-            <div className="text-xs font-bold text-secondary-400 uppercase tracking-wider mb-1">Duration</div>
-            <div className="text-xl font-bold text-secondary-900">{grant.duration_years} years</div>
-          </div>
-          <div>
-            <div className="text-xs font-bold text-secondary-400 uppercase tracking-wider mb-1">Deadline</div>
-            <div className="text-xl font-bold text-secondary-900">{grant.deadline}</div>
-          </div>
-          <div>
-            <div className="text-xs font-bold text-secondary-400 uppercase tracking-wider mb-1">Status</div>
-            <div className="flex items-center gap-2">
-              <span className={`w-2.5 h-2.5 rounded-full ${
-                grant.status === 'submitted' || grant.status === 'completed' ? 'bg-green-500' :
-                grant.status === 'active' ? 'bg-purple-500' :
-                grant.status === 'draft' ? 'bg-secondary-400' :
-                'bg-amber-500'
-              }`}></span>
-              <span className="text-xl font-bold text-secondary-900 capitalize">{grant.status?.replace('_', ' ')}</span>
-            </div>
-          </div>
-        </div>
+        {/* Stats strip */}
+        <dl className="mt-10 grid grid-cols-2 md:grid-cols-4 gap-6 border-t border-rule pt-6">
+          <Stat label="Requested" value={formatMoney(grant.amount_requested)} />
+          <Stat label="Duration" value={grant.duration_years ? `${grant.duration_years} yrs` : '—'} />
+          <Stat label="Deadline" value={formatDeadline(grant.deadline)} />
+          <Stat label="Responses" value={`${responses.length}`} />
+        </dl>
 
         <GrantMetadataSection grant={grant} />
-      </div>
+      </header>
 
       <SubmissionChecklist grant={grant} responses={responses} />
 
+      {/* Responses */}
       {responses.length > 0 && (
-        <div className="mb-12">
-          <h2 className="text-xl font-bold text-secondary-800 mb-6 flex items-center gap-2">
-            <div className="p-2 bg-primary-100 text-primary-600 rounded-lg">
-              <FileText size={20} />
-            </div>
-            Application Responses
-          </h2>
-          <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+        <section className="mt-14">
+          <div className="chapter-label mb-6">
+            <span>Responses</span>
+            <span className="font-mono text-faint">{responses.length} sections</span>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-5">
             {responses.map((response) => (
               <ResponseCard
                 key={response.id}
@@ -248,52 +244,36 @@ export default function GrantDetail({ onArchive, onRestore, showArchived }) {
               />
             ))}
           </div>
-        </div>
+        </section>
       )}
 
-      <div className="mb-12">
+      {/* Internal documents */}
+      <section className="mt-14">
         <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-bold text-secondary-800 flex items-center gap-2">
-            <div className="p-2 bg-secondary-100 text-secondary-600 rounded-lg">
-              <FileKey size={20} />
-            </div>
-            Internal Documents
-            <span className="ml-2 text-xs font-normal text-secondary-400 bg-secondary-100 px-2 py-1 rounded">Private</span>
-          </h2>
+          <div className="chapter-label">
+            <span>Internal documents</span>
+            <span className="badge">Private</span>
+          </div>
           <div className="relative">
-            <button
-              onClick={() => setShowNewDocForm(!showNewDocForm)}
-              className="flex items-center gap-2 px-3 py-2 bg-secondary-100 text-secondary-700 rounded-lg hover:bg-secondary-200 transition-colors text-sm font-medium"
-            >
-              <Plus size={16} />
-              Add Document
+            <button onClick={() => setShowNewDocMenu(!showNewDocMenu)} className="btn">
+              + Add
             </button>
-            {showNewDocForm && (
-              <div className="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-lg border border-secondary-200 py-2 z-20">
-                <button
-                  onClick={() => handleCreateInternalDoc('letter_request')}
-                  className="w-full px-4 py-2 text-left text-sm text-secondary-700 hover:bg-secondary-50 flex items-center gap-2"
-                >
-                  <Mail size={14} /> Letter Request
-                </button>
-                <button
-                  onClick={() => handleCreateInternalDoc('email')}
-                  className="w-full px-4 py-2 text-left text-sm text-secondary-700 hover:bg-secondary-50 flex items-center gap-2"
-                >
-                  <Send size={14} /> Email Draft
-                </button>
-                <button
-                  onClick={() => handleCreateInternalDoc('budget')}
-                  className="w-full px-4 py-2 text-left text-sm text-secondary-700 hover:bg-secondary-50 flex items-center gap-2"
-                >
-                  <FileText size={14} /> Budget Notes
-                </button>
-                <button
-                  onClick={() => handleCreateInternalDoc('notes')}
-                  className="w-full px-4 py-2 text-left text-sm text-secondary-700 hover:bg-secondary-50 flex items-center gap-2"
-                >
-                  <FileKey size={14} /> Other Notes
-                </button>
+            {showNewDocMenu && (
+              <div className="absolute right-0 mt-2 w-56 card z-20">
+                {[
+                  ['letter_request', 'Letter request'],
+                  ['email', 'Email draft'],
+                  ['budget', 'Budget notes'],
+                  ['notes', 'Other notes'],
+                ].map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => handleCreateInternalDoc(key)}
+                    className="w-full px-4 py-2.5 text-left text-sm text-ink hover:bg-warm border-b border-rule-soft last:border-b-0"
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             )}
           </div>
@@ -311,15 +291,19 @@ export default function GrantDetail({ onArchive, onRestore, showArchived }) {
             ))}
           </div>
         ) : (
-          <div className="text-center py-12 bg-white border border-secondary-200 border-dashed rounded-xl">
-            <FileKey size={32} className="mx-auto mb-3 text-secondary-300" />
-            <p className="text-secondary-500">No internal documents yet</p>
-            <p className="text-sm text-secondary-400 mt-1">Add letter requests, email drafts, or budget notes</p>
+          <div className="card-inset p-10 text-center">
+            <p className="eyebrow mb-2">Empty</p>
+            <p className="text-muted text-sm">
+              Letter requests, email drafts, and budget notes you don't want
+              on the public grant go here.
+            </p>
           </div>
         )}
-      </div>
+      </section>
 
-      <BudgetForm grantId={grantId} />
+      <section className="mt-14">
+        <BudgetForm grantId={grantId} />
+      </section>
 
       <PermissionsModal
         grantId={grantId}
@@ -336,6 +320,15 @@ export default function GrantDetail({ onArchive, onRestore, showArchived }) {
           }
         }}
       />
+    </div>
+  )
+}
+
+function Stat({ label, value }) {
+  return (
+    <div>
+      <dt className="eyebrow mb-1">{label}</dt>
+      <dd className="display text-[1.75rem] leading-none">{value}</dd>
     </div>
   )
 }

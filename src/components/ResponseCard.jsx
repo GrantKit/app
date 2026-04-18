@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { FileText, AlertTriangle, CheckCircle, Circle, Copy, X, Edit3, Save, Code2 } from 'lucide-react'
 import { renderCitations } from '../lib/citations'
 import { cn } from '../utils/cn'
 import { copyToClipboard } from '../utils/clipboard'
 import { stripMarkdown } from '../utils/stripMarkdown'
-import MarkdownWithCitations from './MarkdownWithCitations'
+
+const MarkdownWithCitations = lazy(() => import('./MarkdownWithCitations'))
 
 export default function ResponseCard({ response, onUpdate, acceptsMarkdown = true, bibliography = [] }) {
   const [copiedMode, setCopiedMode] = useState(null)
@@ -264,7 +265,9 @@ export default function ResponseCard({ response, onUpdate, acceptsMarkdown = tru
               ) : (
                 <div className="card p-8">
                   <div className="prose prose-slate max-w-none prose-headings:font-bold prose-headings:text-secondary-900 prose-p:text-secondary-700 prose-p:leading-relaxed prose-p:mb-4 prose-strong:text-secondary-800 prose-ul:text-secondary-700 prose-ol:text-secondary-700">
-                    <MarkdownWithCitations content={content} bibliography={bibliography} />
+                    <Suspense fallback={<div className="whitespace-pre-wrap text-secondary-700 leading-relaxed">{content || 'No content yet. Click Edit to add your response.'}</div>}>
+                      <MarkdownWithCitations content={content} bibliography={bibliography} />
+                    </Suspense>
                   </div>
                 </div>
               )}

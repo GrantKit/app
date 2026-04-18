@@ -1,57 +1,128 @@
-import { useState, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom'
-import { supabase, signOut } from './lib/supabase'
 import { DEV_MODE, isAllowedEmail } from './utils/auth'
 import LoginPage from './pages/LoginPage'
-import WaitlistPage from './pages/WaitlistPage'
-import AuthenticatedApp from './pages/AuthenticatedApp'
-import PublicGrantView from './pages/PublicGrantView'
-import DeviceAuthPage from './pages/DeviceAuthPage'
+
+const WaitlistPage = lazy(() => import('./pages/WaitlistPage'))
+const AuthenticatedApp = lazy(() => import('./pages/AuthenticatedApp'))
+const PublicGrantView = lazy(() => import('./pages/PublicGrantView'))
+const DeviceAuthPage = lazy(() => import('./pages/DeviceAuthPage'))
+
+function FullScreenSpinner() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-paper">
+      <div className="flex flex-col items-center gap-3">
+        <div className="flex items-baseline gap-2">
+          <span className="display text-2xl">GrantKit</span>
+          <span className="marginnote">loading</span>
+        </div>
+        <div className="flex gap-1" aria-hidden="true">
+          <span className="spinner-dot" style={{ animation: 'reveal 800ms ease-in-out infinite alternate' }} />
+          <span className="spinner-dot" style={{ animation: 'reveal 800ms ease-in-out infinite alternate 120ms' }} />
+          <span className="spinner-dot" style={{ animation: 'reveal 800ms ease-in-out infinite alternate 240ms' }} />
+        </div>
+      </div>
+    </div>
+  )
+}
 
 function App() {
+  const authModuleRef = useRef(null)
+  const authModulePromiseRef = useRef(null)
   const [session, setSession] = useState(DEV_MODE ? { user: { email: 'dev@localhost' } } : null)
   const [loading, setLoading] = useState(!DEV_MODE)
+
+  async function loadAuthModule() {
+    if (authModuleRef.current) {
+      return authModuleRef.current
+    }
+
+    if (!authModulePromiseRef.current) {
+      authModulePromiseRef.current = import('./lib/supabase')
+        .then((module) => {
+          authModuleRef.current = module
+          return module
+        })
+        .catch((error) => {
+          authModulePromiseRef.current = null
+          throw error
+        })
+    }
+
+    return authModulePromiseRef.current
+  }
 
   useEffect(() => {
     if (DEV_MODE) {
       return
     }
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session)
-      setLoading(false)
-    })
+    let active = true
+    let unsubscribe = null
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session)
-    })
+    const initializeAuth = async () => {
+      try {
+        const module = await loadAuthModule()
+        const { data: { session: initialSession } } = await module.supabase.auth.getSession()
 
-    return () => subscription.unsubscribe()
+        if (!active) {
+          return
+        }
+
+        setSession(initialSession)
+        setLoading(false)
+
+        const { data: { subscription } } = module.supabase.auth.onAuthStateChange((_event, nextSession) => {
+          if (active) {
+            setSession(nextSession)
+          }
+        })
+
+        unsubscribe = () => subscription.unsubscribe()
+      } catch {
+        if (active) {
+          setLoading(false)
+        }
+      }
+    }
+
+    initializeAuth()
+
+    return () => {
+      active = false
+      unsubscribe?.()
+    }
   }, [])
 
   const handleSignOut = async () => {
-    await signOut()
+    const module = await loadAuthModule()
+    await module.signOut()
+  }
+
+  const handleSignIn = async () => {
+    const module = await loadAuthModule()
+    return module.signInWithGoogle()
   }
 
   return (
     <Router>
-      <Routes>
-        <Route path="/share/:shareToken" element={<PublicGrantView />} />
-        <Route path="/auth/device" element={<DeviceAuthPage />} />
-        <Route path="*" element={
-          loading ? (
-            <div className="min-h-screen flex items-center justify-center bg-secondary-50">
-              <div className="animate-spin rounded-full h-12 w-12 border-4 border-primary-200 border-t-primary-600"></div>
-            </div>
-          ) : !session ? (
-            <LoginPage />
-          ) : !isAllowedEmail(session.user?.email) ? (
-            <WaitlistPage email={session.user?.email} onSignOut={handleSignOut} />
-          ) : (
-            <AuthenticatedApp session={session} onSignOut={handleSignOut} />
-          )
-        } />
-      </Routes>
+      <Suspense fallback={<FullScreenSpinner />}>
+        <Routes>
+          <Route path="/share/:shareToken" element={<PublicGrantView />} />
+          <Route path="/auth/device" element={<DeviceAuthPage />} />
+          <Route path="*" element={
+            loading ? (
+              <FullScreenSpinner />
+            ) : !session ? (
+              <LoginPage onSignIn={handleSignIn} />
+            ) : !isAllowedEmail(session.user?.email) ? (
+              <WaitlistPage email={session.user?.email} onSignOut={handleSignOut} />
+            ) : (
+              <AuthenticatedApp session={session} onSignOut={handleSignOut} />
+            )
+          } />
+        </Routes>
+      </Suspense>
     </Router>
   )
 }
