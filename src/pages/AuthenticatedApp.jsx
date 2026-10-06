@@ -175,7 +175,7 @@ function SidebarContent({ grants, showArchived, setShowArchived, session, onSign
       </div>
 
       {/* Grant list — Table of Contents */}
-      <nav className="flex-1 px-6 overflow-y-auto">
+      <nav className="flex-1 px-3 overflow-y-auto">
         {grants.length === 0 && (
           <div className="py-14 text-center">
             <p className="eyebrow mb-2">Empty</p>
@@ -191,7 +191,7 @@ function SidebarContent({ grants, showArchived, setShowArchived, session, onSign
           </div>
         )}
 
-        <ol className="space-y-0">
+        <ol className="space-y-0.5">
           {grants.map((grant, index) => (
             <li key={grant.id}>
               <NavLink
@@ -199,43 +199,33 @@ function SidebarContent({ grants, showArchived, setShowArchived, session, onSign
                 onClick={onNavigate}
                 className={({ isActive }) =>
                   cn(
-                    'block py-3 pr-2 border-b border-rule-soft transition-colors group',
-                    isActive ? 'text-ink' : 'text-muted hover:text-ink'
+                    'block py-2.5 pl-3 pr-2 border-l-2 transition-colors',
+                    isActive
+                      ? 'bg-warm border-accent text-ink'
+                      : 'border-transparent text-muted hover:text-ink hover:bg-warm/60'
                   )
                 }
               >
-                {({ isActive }) => (
-                  <div className="flex items-baseline gap-3">
-                    <span className="font-mono text-xs text-faint w-6 shrink-0">
-                      {String(index + 1).padStart(2, '0')}
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <div
-                        className={cn(
-                          'text-[0.95rem] leading-snug truncate',
-                          isActive ? 'text-ink' : ''
-                        )}
-                      >
-                        {isActive ? (
-                          <span className="display-italic">{grant.name}</span>
-                        ) : (
-                          grant.name
-                        )}
-                      </div>
-                      <div className="flex items-baseline gap-2 mt-0.5">
-                        <span className="font-mono text-[0.625rem] uppercase tracking-[0.12em] text-faint truncate">
-                          {grant.foundation}
-                        </span>
-                        {grant.deadline && (
-                          <span className="font-mono text-[0.625rem] tracking-[0.08em] text-faint shrink-0">
-                            · due {formatDeadline(grant.deadline)}
-                          </span>
-                        )}
-                      </div>
+                <div className="flex items-baseline gap-3">
+                  <span className="font-mono text-xs text-faint w-6 shrink-0 tabular-nums">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[0.95rem] leading-snug truncate font-medium">
+                      {grant.name}
                     </div>
-                    {isActive && <span className="text-accent font-mono text-sm shrink-0">·</span>}
+                    <div className="flex items-baseline gap-2 mt-0.5">
+                      <span className="font-mono text-[0.625rem] uppercase tracking-[0.12em] text-faint truncate">
+                        {grant.foundation}
+                      </span>
+                      {grant.deadline && (
+                        <span className="font-mono text-[0.625rem] tracking-[0.08em] text-faint shrink-0">
+                          · due {formatDeadline(grant.deadline)}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                )}
+                </div>
               </NavLink>
             </li>
           ))}
